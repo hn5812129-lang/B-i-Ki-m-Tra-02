@@ -1,0 +1,345 @@
+namespace Baikiemtra02
+{
+    public class CatalogItem
+    {
+        public string Code { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public decimal Price { get; set; }
+        public int Quantity { get; set; }
+        public string ImagePath { get; set; } = string.Empty;
+    }
+}
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Baikiemtra02
+{
+    public partial class frmProductCatalog : Form
+    {
+        private readonly BindingList<CatalogItem> _items = new BindingList<CatalogItem>();
+        private readonly BindingSource _bindingSource = new BindingSource();
+        private int _counter = 1;
+        private bool _isSyncing = false;
+
+        public frmProductCatalog()
+        {
+            InitializeComponent();
+        }
+
+        private void frmProductCatalog_Load(object sender, EventArgs e)
+        {
+            InitComboBox();
+            ConfigureGrid();
+            BindEvents();
+            SeedData();
+
+            _bindingSource.DataSource = _items;
+            dgvCatalog.DataSource = _bindingSource;
+
+            if (_items.Count > 0)
+            {
+                dgvCatalog.Rows[0].Selected = true;
+                LoadToInputs(_items[0]);
+            }
+            else
+            {
+                ResetForNew();
+            }
+        }
+
+        private void InitComboBox()
+        {
+            cboCategory.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboCategory.Items.Clear();
+            cboCategory.Items.AddRange(new object[]
+            {
+                "Thực phẩm & Đồ uống",
+                "Gia dụng",
+                "Điện tử",
+                "Hóa mỹ phẩm"
+            });
+            cboCategory.SelectedIndex = -1;
+        }
+
+        private void ConfigureGrid()
+        {
+            dgvCatalog.AutoGenerateColumns = false;
+            dgvCatalog.Columns.Clear();
+            dgvCatalog.MultiSelect = false;
+            dgvCatalog.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgvCatalog.ReadOnly = true;
+            dgvCatalog.AllowUserToAddRows = false;
+            dgvCatalog.AllowUserToDeleteRows = false;
+            dgvCatalog.RowHeadersVisible = false;
+            dgvCatalog.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+
+            var vi = new CultureInfo("vi-VN");
+
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colCode",
+                HeaderText = "Mã SP",
+                DataPropertyName = nameof(CatalogItem.Code),
+                FillWeight = 13
+            });
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colName",
+                HeaderText = "Tên sản phẩm",
+                DataPropertyName = nameof(CatalogItem.Name),
+                FillWeight = 28
+            });
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colCategory",
+                HeaderText = "Loại",
+                DataPropertyName = nameof(CatalogItem.Category),
+                FillWeight = 18
+            });
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colPrice",
+                HeaderText = "Đơn giá",
+                DataPropertyName = nameof(CatalogItem.Price),
+                FillWeight = 15,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Format = "N0",
+                    FormatProvider = vi,
+                    Alignment = DataGridViewContentAlignment.MiddleRight
+                }
+            });
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colQty",
+                HeaderText = "Tồn kho",
+                DataPropertyName = nameof(CatalogItem.Quantity),
+                FillWeight = 10,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Alignment = DataGridViewContentAlignment.MiddleRight
+                }
+            });
+            dgvCatalog.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colImg",
+                HeaderText = "Đường dẫn ảnh",
+                DataPropertyName = nameof(CatalogItem.ImagePath),
+                FillWeight = 16
+            });
+        }
+
+        private void BindEvents()
+        {
+            dgvCatalog.SelectionChanged += (_, _) =>
+            {
+                if (_isSyncing) return;
+                if (dgvCatalog.CurrentRow?.DataBoundItem is CatalogItem item)
+                    LoadToInputs(item);
+            };
+
+            dgvCatalog.CellClick += (_, e) =>
+            {
+                if (e.RowIndex >= 0 && e.RowIndex < dgvCatalog.Rows.Count &&
+                    dgvCatalog.Rows[e.RowIndex].DataBoundItem is CatalogItem item)
+                {
+                    LoadToInputs(item);
+                }
+            };
+
+            btnPickImg.Click += btnPickImg_Click;
+            btnAdd.Click += btnAdd_Click;
+            btnUpdate.Click += btnUpdate_Click;
+            btnDelete.Click += btnDelete_Click;
+            btnClear.Click += (_, _) => { dgvCatalog.ClearSelection(); ResetForNew(); };
+        }
+
+        private void SeedData()
+        {
+            _items.Add(new CatalogItem
+            {
+                Code = NextCode(),
+                Name = "Nước suối Aquafina 500ml (Thùng 24)",
+                Category = "Thực phẩm & Đồ uống",
+                Price = 110000m,
+                Quantity = 40
+            });
+            _items.Add(new CatalogItem
+            {
+                Code = NextCode(),
+                Name = "Nồi chiên không dầu Philips 4.1L",
+                Category = "Gia dụng",
+                Price = 2450000m,
+                Quantity = 12
+            });
+        }
+
+        private string NextCode() => $"ST{_counter++:000}";
+
+        private bool ValidateData(out decimal price)
+        {
+            errorProvider1.Clear();
+            bool ok = true;
+            price = 0;
+
+            if (string.IsNullOrWhiteSpace(txtName.Text))
+            {
+                errorProvider1.SetError(txtName, "Tên sản phẩm không được để trống.");
+                ok = false;
+            }
+
+            if (cboCategory.SelectedIndex < 0 || cboCategory.SelectedItem == null)
+            {
+                errorProvider1.SetError(cboCategory, "Vui lòng chọn loại sản phẩm.");
+                ok = false;
+            }
+
+            string raw = txtPrice.Text.Trim().Replace(",", "").Replace(".", "");
+            if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out price) || price < 0)
+            {
+                errorProvider1.SetError(txtPrice, "Đơn giá phải là số hợp lệ >= 0.");
+                ok = false;
+            }
+
+            return ok;
+        }
+
+        private void ShowImage(string? path)
+        {
+            picThumb.Image?.Dispose();
+            picThumb.Image = null;
+
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read);
+                using var img = Image.FromStream(fs);
+                picThumb.Image = new Bitmap(img);
+            }
+        }
+
+        private void LoadToInputs(CatalogItem item)
+        {
+            _isSyncing = true;
+            try
+            {
+                errorProvider1.Clear();
+                txtCode.Text = item.Code;
+                txtName.Text = item.Name;
+                cboCategory.SelectedItem = item.Category;
+                txtPrice.Text = item.Price.ToString("0");
+                numQty.Value = Math.Clamp(item.Quantity, numQty.Minimum, numQty.Maximum);
+                picThumb.Tag = item.ImagePath;
+                ShowImage(item.ImagePath);
+            }
+            finally
+            {
+                _isSyncing = false;
+            }
+        }
+
+        private void ResetForNew()
+        {
+            _isSyncing = true;
+            try
+            {
+                errorProvider1.Clear();
+                txtCode.ReadOnly = true;
+                txtCode.Text = NextCode();
+                txtName.Clear();
+                cboCategory.SelectedIndex = -1;
+                txtPrice.Clear();
+                numQty.Value = 0;
+                picThumb.Tag = string.Empty;
+                ShowImage(null);
+                txtName.Focus();
+            }
+            finally
+            {
+                _isSyncing = false;
+            }
+        }
+
+        private void btnPickImg_Click(object? sender, EventArgs e)
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "Chọn ảnh sản phẩm",
+                Filter = "Ảnh (*.jpg;*.png;*.bmp)|*.jpg;*.png;*.bmp"
+            };
+            if (ofd.ShowDialog() == DialogResult.OK)
+            {
+                picThumb.Tag = ofd.FileName;
+                ShowImage(ofd.FileName);
+            }
+        }
+
+        private void btnAdd_Click(object? sender, EventArgs e)
+        {
+            if (!ValidateData(out decimal price)) return;
+
+            string code = string.IsNullOrWhiteSpace(txtCode.Text) || _items.Any(x => x.Code == txtCode.Text)
+                ? NextCode()
+                : txtCode.Text.Trim();
+
+            _items.Add(new CatalogItem
+            {
+                Code = code,
+                Name = txtName.Text.Trim(),
+                Category = cboCategory.SelectedItem?.ToString() ?? string.Empty,
+                Price = price,
+                Quantity = (int)numQty.Value,
+                ImagePath = picThumb.Tag?.ToString() ?? string.Empty
+            });
+
+            _bindingSource.ResetBindings(false);
+            int idx = _items.Count - 1;
+            dgvCatalog.ClearSelection();
+            dgvCatalog.Rows[idx].Selected = true;
+        }
+
+        private void btnUpdate_Click(object? sender, EventArgs e)
+        {
+            if (!ValidateData(out decimal price)) return;
+
+            var target = _items.FirstOrDefault(x => x.Code == txtCode.Text.Trim());
+            if (target == null) return;
+
+            target.Name = txtName.Text.Trim();
+            target.Category = cboCategory.SelectedItem?.ToString() ?? string.Empty;
+            target.Price = price;
+            target.Quantity = (int)numQty.Value;
+            target.ImagePath = picThumb.Tag?.ToString() ?? string.Empty;
+
+            _bindingSource.ResetItem(_items.IndexOf(target));
+            dgvCatalog.Refresh();
+            MessageBox.Show("Đã cập nhật sản phẩm.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void btnDelete_Click(object? sender, EventArgs e)
+        {
+            if (dgvCatalog.CurrentRow?.DataBoundItem is not CatalogItem selected) return;
+
+            var res = MessageBox.Show(
+                $"Xóa sản phẩm \"{selected.Name}\"?",
+                "Xác nhận",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (res == DialogResult.Yes)
+            {
+                _items.Remove(selected);
+                _bindingSource.ResetBindings(false);
+                if (_items.Count > 0)
+                    LoadToInputs(_items[0]);
+                else
+                    ResetForNew();
+            }
+        }
+    }
+}
