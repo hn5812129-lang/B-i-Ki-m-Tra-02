@@ -1,0 +1,342 @@
+
+using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Baikiemtra02
+{
+    public partial class frmDeviceManager : Form
+    {
+        private readonly BindingList<Device> _devices = new BindingList<Device>();
+        private readonly BindingSource _bindingSource = new BindingSource();
+        private int _idCounter = 1;
+        private bool _isSyncingInputs = false;
+
+        public frmDeviceManager()
+        {
+            InitializeComponent();
+        }
+
+        private void frmDeviceManager_Load(object sender, EventArgs e)
+        {
+            InitCategoryComboBox();
+            ConfigureDataGridView();
+            SeedSampleData();
+
+            _bindingSource.DataSource = _devices;
+            dgvDevices.DataSource = _bindingSource;
+
+            dgvDevices.SelectionChanged += dgvDevices_SelectionChanged;
+            dgvDevices.CellClick += dgvDevices_CellClick;
+
+            if (_devices.Count > 0)
+            {
+                dgvDevices.Rows[0].Selected = true;
+                LoadDeviceToInputs(_devices[0]);
+            }
+            else
+            {
+                ResetInputsForNewDevice();
+            }
+        }
+
+        private void InitCategoryComboBox()
+        {
+            cboCategory.DropDownStyle = ComboBoxStyle.DropDownList;
+            cboCategory.Items.Clear();
+            cboCategory.Items.AddRange(new object[]
+            {
+                "Laptop",
+                "Điện thoại",
+                "Màn hình",
+                "Bàn phím & Chuột",
+                "Thiết bị mạng"
+            });
+            cboCategory.SelectedIndex = -1;
+        }
+
+        private void ConfigureDataGridView()
+        {
+            dgvDevices.AutoGenerateColumns = false;
+            dgvDevices.Columns.Clear();
+
+            dgvDevices.MultiSelect = false;
+            dgvDevices.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgvDevices.ReadOnly = true;
+            dgvDevices.AllowUserToAddRows = false;
+            dgvDevices.AllowUserToDeleteRows = false;
+            dgvDevices.RowHeadersVisible = false;
+            dgvDevices.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+
+            var viCulture = new CultureInfo("vi-VN");
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colDeviceId",
+                HeaderText = "Mã thiết bị",
+                DataPropertyName = nameof(Device.DeviceId),
+                FillWeight = 15
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colDeviceName",
+                HeaderText = "Tên thiết bị",
+                DataPropertyName = nameof(Device.DeviceName),
+                FillWeight = 35
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colCategory",
+                HeaderText = "Loại thiết bị",
+                DataPropertyName = nameof(Device.Category),
+                FillWeight = 20
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colPrice",
+                HeaderText = "Đơn giá",
+                DataPropertyName = nameof(Device.Price),
+                FillWeight = 18,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Format = "N0",
+                    FormatProvider = viCulture,
+                    Alignment = DataGridViewContentAlignment.MiddleRight
+                }
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colQuantity",
+                HeaderText = "Số lượng tồn",
+                DataPropertyName = nameof(Device.Quantity),
+                FillWeight = 12,
+                DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Alignment = DataGridViewContentAlignment.MiddleRight
+                }
+            });
+        }
+
+        private void SeedSampleData()
+        {
+            _devices.Add(new Device
+            {
+                DeviceId = GenerateNextId(),
+                DeviceName = "Laptop Dell Inspiron 15",
+                Category = "Laptop",
+                Price = 16500000m,
+                Quantity = 8
+            });
+            _devices.Add(new Device
+            {
+                DeviceId = GenerateNextId(),
+                DeviceName = "Màn hình LG UltraGear 24 inch",
+                Category = "Màn hình",
+                Price = 3400000m,
+                Quantity = 15
+            });
+        }
+
+        private string GenerateNextId()
+        {
+            string code = $"TB{_idCounter:000}";
+            _idCounter++;
+            return code;
+        }
+
+        private bool ValidateInputs(out decimal price)
+        {
+            errorProvider1.Clear();
+            bool isValid = true;
+            price = 0;
+
+            if (string.IsNullOrWhiteSpace(txtDeviceName.Text))
+            {
+                errorProvider1.SetError(txtDeviceName, "Tên thiết bị không được để trống.");
+                isValid = false;
+            }
+
+            if (cboCategory.SelectedIndex < 0 || cboCategory.SelectedItem == null)
+            {
+                errorProvider1.SetError(cboCategory, "Vui lòng chọn loại thiết bị.");
+                isValid = false;
+            }
+
+            string rawPrice = txtPrice.Text.Trim().Replace(",", "").Replace(".", "");
+            if (!decimal.TryParse(rawPrice, NumberStyles.Number, CultureInfo.InvariantCulture, out price) || price < 0)
+            {
+                errorProvider1.SetError(txtPrice, "Đơn giá phải là số hợp lệ và lớn hơn hoặc bằng 0.");
+                isValid = false;
+            }
+
+            return isValid;
+        }
+
+        private void LoadDeviceToInputs(Device device)
+        {
+            if (device == null) return;
+
+            _isSyncingInputs = true;
+            try
+            {
+                errorProvider1.Clear();
+                txtDeviceId.Text = device.DeviceId;
+                txtDeviceName.Text = device.DeviceName;
+                cboCategory.SelectedItem = device.Category;
+                txtPrice.Text = device.Price.ToString("0");
+                numQuantity.Value = Math.Clamp(device.Quantity, numQuantity.Minimum, numQuantity.Maximum);
+            }
+            finally
+            {
+                _isSyncingInputs = false;
+            }
+        }
+
+        private void ResetInputsForNewDevice()
+        {
+            _isSyncingInputs = true;
+            try
+            {
+                errorProvider1.Clear();
+                txtDeviceId.ReadOnly = true;
+                txtDeviceId.Text = GenerateNextId();
+                txtDeviceName.Clear();
+                cboCategory.SelectedIndex = -1;
+                txtPrice.Clear();
+                numQuantity.Value = 0;
+                txtDeviceName.Focus();
+            }
+            finally
+            {
+                _isSyncingInputs = false;
+            }
+        }
+
+        private void dgvDevices_CellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex >= 0 && e.RowIndex < dgvDevices.Rows.Count)
+            {
+                if (dgvDevices.Rows[e.RowIndex].DataBoundItem is Device selected)
+                {
+                    LoadDeviceToInputs(selected);
+                }
+            }
+        }
+
+        private void dgvDevices_SelectionChanged(object sender, EventArgs e)
+        {
+            if (_isSyncingInputs) return;
+
+            if (dgvDevices.CurrentRow?.DataBoundItem is Device selected)
+            {
+                LoadDeviceToInputs(selected);
+            }
+        }
+
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            if (!ValidateInputs(out decimal price))
+                return;
+
+            string deviceId = string.IsNullOrWhiteSpace(txtDeviceId.Text) || _devices.Any(d => d.DeviceId == txtDeviceId.Text)
+                ? GenerateNextId()
+                : txtDeviceId.Text.Trim();
+
+            var newDevice = new Device
+            {
+                DeviceId = deviceId,
+                DeviceName = txtDeviceName.Text.Trim(),
+                Category = cboCategory.SelectedItem!.ToString()!,
+                Price = price,
+                Quantity = (int)numQuantity.Value
+            };
+
+            _devices.Add(newDevice);
+            _bindingSource.ResetBindings(false);
+
+            int newIndex = _devices.Count - 1;
+            dgvDevices.ClearSelection();
+            dgvDevices.Rows[newIndex].Selected = true;
+            dgvDevices.CurrentCell = dgvDevices.Rows[newIndex].Cells[0];
+        }
+
+        private void btnUpdate_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(txtDeviceId.Text))
+            {
+                MessageBox.Show("Vui lòng chọn một thiết bị để cập nhật.", "Thông báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (!ValidateInputs(out decimal price))
+                return;
+
+            Device? target = _devices.FirstOrDefault(d => d.DeviceId == txtDeviceId.Text.Trim());
+            if (target == null)
+            {
+                MessageBox.Show("Không tìm thấy thiết bị cần cập nhật.", "Cảnh báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            target.DeviceName = txtDeviceName.Text.Trim();
+            target.Category = cboCategory.SelectedItem!.ToString()!;
+            target.Price = price;
+            target.Quantity = (int)numQuantity.Value;
+
+            int index = _devices.IndexOf(target);
+            _bindingSource.ResetItem(index);
+            dgvDevices.Refresh();
+
+            MessageBox.Show("Cập nhật thông tin thiết bị thành công!", "Thành công",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void btnDelete_Click(object sender, EventArgs e)
+        {
+            if (dgvDevices.CurrentRow?.DataBoundItem is not Device selected)
+            {
+                MessageBox.Show("Vui lòng chọn thiết bị cần xóa.", "Thông báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(
+                $"Bạn có chắc chắn muốn xóa thiết bị \"{selected.DeviceName}\" ({selected.DeviceId}) không?",
+                "Xác nhận xóa",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (confirm == DialogResult.Yes)
+            {
+                _devices.Remove(selected);
+                _bindingSource.ResetBindings(false);
+
+                if (_devices.Count > 0)
+                {
+                    int nextRow = Math.Min(dgvDevices.CurrentRow?.Index ?? 0, _devices.Count - 1);
+                    dgvDevices.ClearSelection();
+                    dgvDevices.Rows[Math.Max(0, nextRow)].Selected = true;
+                    LoadDeviceToInputs(_devices[Math.Max(0, nextRow)]);
+                }
+                else
+                {
+                    ResetInputsForNewDevice();
+                }
+            }
+        }
+
+        private void btnClear_Click(object sender, EventArgs e)
+        {
+            dgvDevices.ClearSelection();
+            ResetInputsForNewDevice();
+        }
+    }
+}
